@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FitVoice</title>
+  <meta name="description" content="Guided home workouts you control with your voice. Pause, skip and continue without touching the screen.">
+  <meta name="theme-color" content="#14181F">
+  <meta property="og:title" content="FitVoice">
+  <meta property="og:description" content="Guided home workouts you control with your voice.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="FitVoice">
+  <link rel="apple-touch-icon" href="app-icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <!-- The same splash as the phone app. Everything it needs is in this file,
+       so it is there from the first paint. -->
+  <style>
+    html, body { margin: 0; height: 100%; background: #14181F; }
+    #splash {
+      position: fixed; inset: 0; z-index: 10; background: #14181F; color: #F2F4F7;
+      display: grid; place-content: center; justify-items: center;
+      font: 500 17px/1.4 system-ui, sans-serif; text-align: center;
+      transition: opacity .18s ease-out;
+    }
+    #splash.gone { opacity: 0; pointer-events: none; }
+    #splash svg { width: 112px; height: 112px; }
+    #splash .v { animation: speak 1.1s ease-in-out infinite; }
+    #splash .v:nth-last-child(2) { animation-delay: .15s; }
+    #splash .v:last-child { animation-delay: .3s; }
+    @keyframes speak { 50% { transform: scaleY(.55); } }
+    #splash-note { position: absolute; inset: calc(50% + 84px) 24px auto; }
+    #splash button {
+      display: block; margin: 16px auto 0; padding: 14px 24px; border: 0; border-radius: 12px;
+      background: #FFC629; color: #14181F; font: 600 17px system-ui, sans-serif; cursor: pointer;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #splash .v { animation: none; }
+      #splash { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="splash" role="status" aria-label="FitVoice is loading">
+    <svg viewBox="-100 -100 200 200" aria-hidden="true"><circle r="100" fill="#FFC629"/><g fill="#14181F"><rect x="-82.7" y="-4.8" width="165.4" height="9.7" rx="4.4"/><rect x="-77.9" y="-27.3" width="15.0" height="54.6" rx="5.2"/><rect x="62.9" y="-27.3" width="15.0" height="54.6" rx="5.2"/><rect x="-58.5" y="-44.9" width="15.0" height="89.8" rx="5.2"/><rect x="43.6" y="-44.9" width="15.0" height="89.8" rx="5.2"/><rect class="v" x="-25.1" y="-18.5" width="10.6" height="37.0" rx="3.7"/><rect class="v" x="-5.3" y="-34.3" width="10.6" height="68.6" rx="3.7"/><rect class="v" x="14.5" y="-18.5" width="10.6" height="37.0" rx="3.7"/></g></svg>
+    <div id="splash-note"></div>
+  </div>
+  <noscript><style>#splash { display: none; }</style>
+    <p style="color:#F2F4F7;font:17px system-ui;padding:24px">FitVoice needs JavaScript. Turn it on in your browser and reload.</p>
+  </noscript>
+  <script>
+    (function () {
+      var splash = document.getElementById('splash');
+      var note = document.getElementById('splash-note');
+      var open = true;
+      var slow = setTimeout(function () {
+        note.textContent = 'The first time takes a little longer.';
+      }, 5000);
+      var stuck = setTimeout(fail, 45000);
+      function done() {
+        if (!open) return;
+        open = false;
+        clearTimeout(slow);
+        clearTimeout(stuck);
+        splash.classList.add('gone');
+        setTimeout(function () { splash.remove(); }, 250);
+      }
+      function fail() {
+        if (!open) return;
+        clearTimeout(slow);
+        note.textContent = 'FitVoice did not open. Check your connection. A private window may also stop it.';
+        var again = document.createElement('button');
+        again.textContent = 'Try again';
+        again.onclick = function () { location.reload(); };
+        note.appendChild(again);
+      }
+      // Flutter sends this when the app itself is on screen.
+      window.addEventListener('flutter-first-frame', done);
+      window.fitvoiceFailed = fail;
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async onerror="fitvoiceFailed()"></script>
+</body>
+</html>

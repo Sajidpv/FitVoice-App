@@ -1,0 +1,102 @@
+# FitVoice on Apache or LiteSpeed. Upload everything in this folder, this
+# hidden file included, to the root of a domain or subdomain.
+
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+ErrorDocument 403 /403.html
+ErrorDocument 404 /404.html
+
+AddType application/wasm .wasm
+AddType text/javascript .js .mjs
+AddType application/manifest+json .webmanifest
+AddType application/octet-stream .onnx
+AddDefaultCharset utf-8
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # One address for everybody: https, without www. Browsers keep workouts per
+  # address, so two addresses would mean two separate histories. Certificate
+  # renewal and local testing are left alone.
+  RewriteCond %{ENV:REDIRECT_STATUS} ^$
+  RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
+  RewriteCond %{REQUEST_URI} !^/\.well-known/
+  RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
+  RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L]
+  RewriteCond %{ENV:REDIRECT_STATUS} ^$
+  RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
+  RewriteCond %{REQUEST_URI} !^/\.well-known/
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+  # Hidden files are nobody's business.
+  RewriteRule (^|/)\.(?!well-known(/|$)) - [F]
+
+  # /index.html is /.
+  RewriteCond %{THE_REQUEST} \s/index\.html[\s?]
+  RewriteRule ^index\.html$ / [R=301,L]
+
+  # /plans/ is /plans.
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^(.+)/$ /$1 [R=301,L]
+
+  # Older addresses. The part after ? is kept.
+  RewriteRule ^plan$ /plans/view [R=301,L]
+  RewriteRule ^plan-builder$ /plans/edit [R=301,L]
+  RewriteRule ^profile$ /settings/profile [R=301,L]
+  RewriteRule ^progress$ /history [R=301,L]
+  RewriteRule ^(home|today)$ / [R=301,L]
+
+  # Pages inside the app, so that refreshing or opening a link works. Anything
+  # else that is not a file is a real 404. Kept in step with lib/router.dart by
+  # test/web_routes_test.dart.
+  RewriteRule ^(plans(/(view|edit|exercises))?|history(/(day|workout|walk)/[^/]+)?|settings(/profile)?|walk|pulse|food|quick-timer|workout|summary|paywall|onboarding|learn-voice|period)$ index.html [L]
+
+  # Files that carry a version never change.
+  RewriteCond %{QUERY_STRING} ^v=.
+  RewriteRule ^ - [E=KEEP:1]
+  RewriteRule ^canvaskit- - [E=KEEP:1]
+  RewriteRule \.[0-9a-f]{8,}\. - [E=KEEP:1]
+
+  # Send the copies that were compressed in advance.
+  <IfModule mod_headers.c>
+    RewriteCond %{HTTP:Accept-Encoding} \bbr\b
+    RewriteCond %{REQUEST_FILENAME}.br -f
+    RewriteRule ^(.+)$ $1.br [L]
+    RewriteCond %{HTTP:Accept-Encoding} \bgzip\b
+    RewriteCond %{REQUEST_FILENAME}.gz -f
+    RewriteRule ^(.+)$ $1.gz [L]
+
+    RewriteRule \.js\.(br|gz)$ - [T=text/javascript,E=no-gzip:1,E=no-brotli:1]
+    RewriteRule \.wasm\.(br|gz)$ - [T=application/wasm,E=no-gzip:1,E=no-brotli:1]
+    RewriteRule \.(onnx|bin|ttf|otf)\.(br|gz)$ - [T=application/octet-stream,E=no-gzip:1,E=no-brotli:1]
+    RewriteRule \.json\.(br|gz)$ - [T=application/json,E=no-gzip:1,E=no-brotli:1]
+  </IfModule>
+</IfModule>
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.br$">
+    Header set Content-Encoding br
+  </FilesMatch>
+  <FilesMatch "\.gz$">
+    Header set Content-Encoding gzip
+  </FilesMatch>
+  <FilesMatch "\.(js|wasm|onnx|bin|ttf|otf|json)(\.(br|gz))?$">
+    Header append Vary Accept-Encoding
+  </FilesMatch>
+
+  # Ask each time whether a file changed, unless its address has a version.
+  Header set Cache-Control "no-cache"
+  Header set Cache-Control "public, max-age=31536000, immutable" env=KEEP
+  Header set Cache-Control "public, max-age=31536000, immutable" env=REDIRECT_KEEP
+
+  Header set X-Content-Type-Options nosniff
+  Header set X-Frame-Options SAMEORIGIN
+  Header set Referrer-Policy strict-origin-when-cross-origin
+  Header set Permissions-Policy "microphone=(self), geolocation=(self), camera=()"
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/plain application/json application/manifest+json
+</IfModule>

@@ -1,0 +1,32 @@
+.dart_tool/
+build/
+.flutter-plugins*
+*.g.dart
+*.freezed.dart
+injection.config.dart
+test/app/shots/
+google-services.json
+GoogleService-Info.plist
+*-firebase-adminsdk-*.json
+.firebase/
+firebase-debug.log
+
+# FVM Version Cache
+.fvm/
+
+# Secrets / keys
+key.properties
+**/*.keystore
+**/*.jks
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+.env
+.env.*
+
+# OS / IDE
+.DS_Store
+.idea/
+*.iml
+
+# Export copy of banners/ (every file is also in banners/)
+fitvoice-banners/

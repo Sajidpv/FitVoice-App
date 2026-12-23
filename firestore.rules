@@ -1,0 +1,75 @@
+rules_version = '2';
+
+// FitVoice Firestore security model (TDD §4 sync, §11 security).
+//
+// - Everything requires authentication (anonymous counts — flows §1).
+// - Catalog (exercises/plans/catalog meta) is server-seeded and READ-ONLY to
+//   clients: it only ever flows down (TDD §4 one-way catalog sync).
+// - User data lives under users/{uid}/** and is strictly owner-scoped.
+// - A completed workout session is immutable (TDD §4): its snapshot fields
+//   can never be rewritten, even by the owner, so a divergent edit from
+//   another device is rejected at the server as well as in the merge.
+//
+// NOTE: there is deliberately NO recursive `match /users/{uid}/{document=**}`
+// granting writes — in Firestore a request is allowed if ANY matching rule
+// allows it, so a broad allow would override the stricter session rule. Each
+// user subcollection is matched explicitly instead.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // -------- Catalog: read-only to clients --------
+    match /catalog/{doc} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /exercises/{exerciseId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /plans/{planId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // -------- User profile document --------
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+    }
+
+    // -------- User data subcollections (owner-scoped) --------
+    match /users/{uid}/plans/{planId} {
+      allow read, create, update, delete: if isOwner(uid);
+    }
+    match /users/{uid}/plan_items/{itemId} {
+      allow read, create, update, delete: if isOwner(uid);
+    }
+    match /users/{uid}/set_logs/{logId} {
+      allow read, create, update, delete: if isOwner(uid);
+    }
+
+    // Completed sessions are immutable. Allow create and reads; allow updates
+    // only while not completed, or idempotent re-writes that keep the snapshot
+    // identical (so LWW re-pushes / tombstone fields from other devices still
+    // succeed). Never hard-delete a session.
+    match /users/{uid}/workout_sessions/{sessionId} {
+      allow read, create: if isOwner(uid);
+      allow update: if isOwner(uid) && (
+        resource.data.status != 'completed' ||
+        (
+          request.resource.data.status == 'completed' &&
+          request.resource.data.startedAt == resource.data.startedAt &&
+          request.resource.data.get('endedAt', '') == resource.data.get('endedAt', '') &&
+          request.resource.data.get('totalVolume', 0) == resource.data.get('totalVolume', 0)
+        )
+      );
+      allow delete: if false;
+    }
+  }
+}

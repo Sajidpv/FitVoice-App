@@ -1,0 +1,105 @@
+name: fitvoice
+description: Hands-free workout companion — guided plans, voice timers, offline-first.
+publish_to: "none"
+version: 0.4.5+9
+
+# TDD version rule: nothing is pinned by design. Versions below are latest
+# stable known at scaffold time — run `flutter pub upgrade --major-versions`
+# at project start and commit the resolved pubspec.lock.
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+  material_ui: ^1.14.0
+
+  # State / DI / routing (TDD §1, §9)
+  flutter_bloc: ^9.1.0
+  equatable: ^3.0.0
+  freezed_annotation: ^3.0.0
+  get_it: ^9.3.0
+  injectable: ^3.0.0
+  go_router: ^18.2.1
+
+  # Local persistence (TDD §3)
+  drift: ^2.26.0
+  drift_flutter: ^0.3.1
+  path_provider: ^2.1.5
+  flutter_secure_storage: ^11.2.0
+
+  # Network — Dio is CDN/non-Firebase HTTP ONLY (TDD §7)
+  dio: ^5.8.0
+  connectivity_plus: ^7.3.2
+
+  # Firebase lane (TDD §1: Firestore SDK directly, never Dio)
+  firebase_core: ^5.3.0
+  firebase_auth: ^7.2.0
+  cloud_firestore: ^7.3.0
+
+  # Voice & session (TDD §6)
+  speech_to_text: ^7.0.0
+  flutter_tts: ^4.2.0
+  wakelock_plus: ^1.2.10
+
+  # Media
+  video_player: ^2.9.0
+
+  # Monetization / notifications / background
+  purchases_flutter: ^12.6.0
+  workmanager: ^0.10.10
+
+  # Misc
+  uuid: ^4.5.1
+  url_launcher: ^6.3.0
+  web: ^1.1.1
+  share_plus: ^13.3.1
+  sherpa_onnx: ^2.0.4
+  record: ^7.2.0
+  flutter_local_notifications: ^23.2.0
+  timezone: ^0.11.2
+  flutter_timezone: ^5.1.1
+  firebase_messaging: ^17.2.0
+  geolocator: ^14.0.1
+  camera: ^0.12.2
+  sensors_plus: ^7.1.1
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  audioplayers: ^6.8.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  build_runner: ^2.4.15
+  drift_dev: ^2.26.0
+  injectable_generator: ^3.1.4
+  freezed: ^4.0.3
+  bloc_test: ^10.0.0
+  mocktail: ^1.0.4
+  sqlite3: ^3.9.3
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/seed/
+    - assets/voice/
+    - assets/sounds/
+  fonts:
+    - family: Barlow
+      fonts:
+        - asset: assets/fonts/Barlow-400.ttf
+        - asset: assets/fonts/Barlow-500.ttf
+          weight: 500
+        - asset: assets/fonts/Barlow-600.ttf
+          weight: 600
+    - family: BarlowCondensed
+      fonts:
+        - asset: assets/fonts/BarlowCondensed-600.ttf
+          weight: 600
+        - asset: assets/fonts/BarlowCondensed-700.ttf
+          weight: 700

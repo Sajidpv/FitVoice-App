@@ -1,0 +1,13 @@
+# build_runner configuration for drift + injectable + freezed codegen.
+# Run: dart run build_runner build --delete-conflicting-outputs
+targets:
+  $default:
+    builders:
+      drift_dev:
+        options:
+          # Explicit defaults (TDD §3): datetimes as unix-epoch integers,
+          # SQL names snake_cased from Dart getters.
+          store_date_time_values_as_text: false
+      injectable_generator:injectable_builder:
+        options:
+          auto_register: false

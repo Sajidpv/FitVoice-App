@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_today_name">FitVoice today</string>
+    <string name="widget_today_description">Steps, active minutes and water, with buttons for a walk and a glass</string>
+    <string name="widget_water_name">FitVoice water</string>
+    <string name="widget_water_description">How much you have drunk today</string>
+</resources>

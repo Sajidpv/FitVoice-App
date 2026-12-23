@@ -1,0 +1,383 @@
+name: Deploy to Firebase
+
+# Actions > Deploy to Firebase > Run workflow, or push a tag like v0.4.5 (Android
+# only, to the "testers" group). Set up once with docs/DEPLOY.md.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "What to build and send out"
+        required: true
+        type: choice
+        default: android
+        options:
+          - android
+          - web
+          - ios
+          - android + web
+          - all
+      track:
+        description: "App Distribution tester group to notify (phone apps)"
+        required: true
+        type: choice
+        default: testers
+        options:
+          - testers
+          - release
+      notes:
+        description: "What changed, shown to testers (optional)"
+        required: false
+        type: string
+
+# Two deploys at once could leave the older one live.
+concurrency:
+  group: deploy-firebase
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.4"
+  # Higher on every run, so a phone accepts the new build over the old one.
+  BUILD_NUMBER: ${{ github.run_number }}
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - run: flutter pub get
+      - run: dart run build_runner build
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test --exclude-tags golden
+
+  android:
+    name: Android to App Distribution
+    needs: test
+    if: ${{ github.event_name == 'push' || inputs.platform == 'android' || inputs.platform == 'android + web' || inputs.platform == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      # A tag must name the version in pubspec.yaml, so a store build and its
+      # tag never disagree.
+      - name: Check the tag matches pubspec.yaml
+        if: ${{ github.event_name == 'push' }}
+        run: |
+          version=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME, but pubspec.yaml says $version. Tag v$version instead."
+            exit 1
+          fi
+
+      # Before the long build, not after it.
+      - name: Check the secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_ANDROID_APP_ID: ${{ secrets.FIREBASE_ANDROID_APP_ID }}
+        run: >
+          bash scripts/ci_check_secrets.sh ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD
+          ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS FIREBASE_SERVICE_ACCOUNT FIREBASE_ANDROID_APP_ID
+
+      # The Android SDK, Gradle and a release build need more room than the
+      # runner has free.
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h /
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Tune Gradle for CI
+        run: |
+          mkdir -p ~/.gradle
+          {
+            echo "org.gradle.vfs.watch=false"
+            echo "org.gradle.caching=true"
+          } >> ~/.gradle/gradle.properties
+
+      - run: flutter pub get
+      - run: dart run build_runner build
+
+      - name: Restore the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          printf '%s' "$KEYSTORE" | base64 --decode > android/app/release.keystore
+          {
+            printf 'storePassword=%s\n' "$STORE_PASSWORD"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'storeFile=release.keystore\n'
+          } > android/key.properties
+
+      - name: Write the Firebase service account
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+          echo "FIREBASE_PROJECT=$(jq -r .project_id "$RUNNER_TEMP/firebase-sa.json")" >> "$GITHUB_ENV"
+
+      - name: Install firebase-tools
+        run: npm install -g --allow-scripts=protobufjs,re2 firebase-tools
+
+      # Optional, and it changes what the app does: with this file, workouts
+      # are backed up to Firestore. The access rules go live first, so that no
+      # phone can reach a database without them.
+      - name: Turn on cloud backup, if google-services.json is set
+        env:
+          GOOGLE_SERVICES: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES" ]; then
+            echo "Not set: this build keeps everything on the phone."
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES" | base64 --decode > android/app/google-services.json
+          firebase deploy --only firestore:rules --project "$FIREBASE_PROJECT" --non-interactive
+
+      # Dart code is not obfuscated: nothing in the app uploads crash reports,
+      # so it would only make errors unreadable.
+      - name: Build the APKs
+        run: |
+          flutter build apk --release --split-per-abi \
+            --target-platform android-arm,android-arm64 \
+            --build-number "$BUILD_NUMBER"
+          ls -lh build/app/outputs/flutter-apk/*.apk
+
+      # For the Play Store; App Distribution takes the APK below.
+      - name: Build the app bundle
+        run: |
+          flutter build appbundle --release --build-number "$BUILD_NUMBER"
+          ls -lh build/app/outputs/bundle/release/app-release.aab
+
+      # A build signed with the wrong key cannot update the app on any phone.
+      - name: Check the signature
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs \
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk | tee certs.txt
+          if grep -q "CN=Android Debug" certs.txt; then
+            echo "::error::Signed with the debug key, not the release key."
+            exit 1
+          fi
+
+      # App Distribution takes one file per release; arm64 covers every
+      # 64-bit phone. The 32-bit one is kept below.
+      - name: Send to testers
+        env:
+          APP_ID: ${{ secrets.FIREBASE_ANDROID_APP_ID }}
+          NOTES: ${{ inputs.notes }}
+          TRACK: ${{ inputs.track || 'testers' }}
+        run: |
+          printf '%s\n' "${NOTES:-$(git log -1 --pretty=%s)}" > notes.txt
+          firebase appdistribution:distribute \
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            --app "$APP_ID" --groups "$TRACK" --release-notes-file notes.txt
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: android-${{ github.run_number }}
+          path: |
+            build/app/outputs/flutter-apk/*-release.apk
+            build/app/outputs/bundle/release/app-release.aab
+          retention-days: 30
+
+      # R8 renames classes; this file turns a release stack trace back into
+      # readable names. Play Console asks for it with each upload.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: android-mapping-${{ github.run_number }}
+          path: build/app/outputs/mapping/release/mapping.txt
+          retention-days: 90
+
+      - name: Remove the secrets
+        if: always()
+        run: rm -f android/app/release.keystore android/key.properties android/app/google-services.json "$RUNNER_TEMP/firebase-sa.json"
+
+  web:
+    name: Website to Firebase Hosting
+    needs: test
+    if: ${{ inputs.platform == 'web' || inputs.platform == 'android + web' || inputs.platform == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the secrets
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: bash scripts/ci_check_secrets.sh FIREBASE_SERVICE_ACCOUNT
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart run build_runner build
+      - name: Build the website
+        run: python3 tool/build_web.py
+      - name: Install firebase-tools
+        run: npm install -g --allow-scripts=protobufjs,re2 firebase-tools
+      - name: Deploy
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          firebase deploy --only hosting --non-interactive \
+            --project "$(jq -r .project_id "$GOOGLE_APPLICATION_CREDENTIALS")"
+      # The same files with .htaccess, for an Apache host.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: website-${{ github.run_number }}
+          path: build/web
+          include-hidden-files: true
+          retention-days: 30
+      - name: Remove the secrets
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
+
+  ios:
+    name: iOS to App Distribution
+    needs: test
+    if: ${{ inputs.platform == 'ios' || inputs.platform == 'all' }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the secrets
+        env:
+          IOS_DIST_CERT_BASE64: ${{ secrets.IOS_DIST_CERT_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_IOS_APP_ID: ${{ secrets.FIREBASE_IOS_APP_ID }}
+        run: >
+          bash scripts/ci_check_secrets.sh IOS_DIST_CERT_BASE64 IOS_DIST_CERT_PASSWORD
+          IOS_PROVISION_PROFILE_BASE64 FIREBASE_SERVICE_ACCOUNT FIREBASE_IOS_APP_ID
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart run build_runner build
+
+      - name: Import the signing certificate
+        env:
+          CERT: ${{ secrets.IOS_DIST_CERT_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          printf '%s' "$CERT" | base64 --decode > "$RUNNER_TEMP/dist_cert.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/dist_cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | sed 's/"//g')
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
+          rm "$RUNNER_TEMP/dist_cert.p12"
+
+      # The team and the profile's name are read from the profile, so there is
+      # nothing to edit here. Signing is manual because the runner has no
+      # Apple account.
+      - name: Install the provisioning profile
+        env:
+          PROFILE: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+        run: |
+          bundle=com.sajid.fitvoice
+          file="$RUNNER_TEMP/profile.mobileprovision"
+          printf '%s' "$PROFILE" | base64 --decode > "$file"
+          security cms -D -i "$file" > "$RUNNER_TEMP/profile.plist"
+          read_profile() { /usr/libexec/PlistBuddy -c "Print $1" "$RUNNER_TEMP/profile.plist"; }
+          uuid=$(read_profile :UUID)
+          name=$(read_profile :Name)
+          team=$(read_profile :TeamIdentifier:0)
+          app=$(read_profile :Entitlements:application-identifier)
+          if [ "$app" != "$team.$bundle" ] && [ "$app" != "$team.*" ]; then
+            echo "::error::This profile is for $app, not $team.$bundle."
+            exit 1
+          fi
+          folder="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$folder"
+          cp "$file" "$folder/$uuid.mobileprovision"
+          {
+            echo ""
+            echo "CODE_SIGN_STYLE = Manual"
+            echo "DEVELOPMENT_TEAM = $team"
+            echo "PROVISIONING_PROFILE_SPECIFIER = $name"
+            echo "CODE_SIGN_IDENTITY = Apple Distribution"
+            echo "CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution"
+          } >> ios/Flutter/Release.xcconfig
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>release-testing</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>teamID</key><string>$team</string>
+            <key>provisioningProfiles</key>
+            <dict><key>$bundle</key><string>$name</string></dict>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Build the IPA
+        run: >
+          flutter build ipa --release --build-number "$BUILD_NUMBER"
+          --export-options-plist "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Install firebase-tools
+        run: npm install -g --allow-scripts=protobufjs,re2 firebase-tools
+
+      - name: Send to testers
+        env:
+          APP_ID: ${{ secrets.FIREBASE_IOS_APP_ID }}
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          NOTES: ${{ inputs.notes }}
+          TRACK: ${{ inputs.track }}
+        run: |
+          printf '%s' "$SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s\n' "${NOTES:-$(git log -1 --pretty=%s)}" > notes.txt
+          firebase appdistribution:distribute \
+            "$(find build/ios/ipa -name '*.ipa' | head -n1)" \
+            --app "$APP_ID" --groups "$TRACK" --release-notes-file notes.txt
+
+      - name: Remove the secrets
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/firebase-sa.json" "$RUNNER_TEMP/profile.mobileprovision"

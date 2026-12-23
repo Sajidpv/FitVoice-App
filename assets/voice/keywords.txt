@@ -1,0 +1,32 @@
+▁PA U SE :2.0 #0.1 @pause
+▁PA U SE ▁IT :1.8 #0.15 @pause
+▁PA U SE ▁WORK O U T :2.5 #0.05 @pause
+▁PA U SE ▁NOW :2.5 #0.06 @pause
+▁HO L D ▁ON :2.5 #0.08 @pause
+▁ST O P :2.2 #0.13 @stop
+▁ST O P ▁IT :2.0 #0.12 @stop
+▁ST O P ▁NOW :2.5 #0.06 @stop
+▁ST O P ▁WORK O U T :2.5 #0.05 @stop
+▁ST O P ▁THE ▁WORK O U T :2.5 #0.05 @stop
+▁RE S U ME :2.0 #0.12 @resume
+▁NEXT :2.0 #0.12 @next
+▁NEXT ▁EX ER CI SE :2.0 #0.1 @next
+▁S K I P :1.5 #0.15 @skip
+▁S K I P ▁THIS :2.5 #0.06 @skip
+▁S K I P ▁EX ER CI SE :2.5 #0.05 @skip
+▁DON E :1.8 #0.25 @done
+▁SE T ▁DON E :2.0 #0.1 @done
+▁LO G ▁SE T :2.0 #0.1 @done
+▁RE S T AR T :1.5 #0.15 @resume
+▁CON T IN U E :1.5 #0.15 @resume
+▁CON T IN U E ▁WORK O U T :2.5 #0.05 @resume
+▁BE G IN ▁AGAIN :2.0 #0.1 @startOver
+▁FROM ▁THE ▁BE G IN N ING :1.5 #0.15 @startOver
+▁F IN ISH ▁WORK O U T :2.0 #0.1 @finish
+▁EN D ▁WORK O U T :2.0 #0.1 @finish
+▁C LO SE ▁APP :2.5 #0.06 @closeApp
+▁C LO SE ▁THE ▁APP :2.5 #0.05 @closeApp
+▁TAKE ▁A ▁RE S T :2.0 #0.1 @rest
+▁TAKE ▁A ▁B RE A K :2.0 #0.1 @rest
+▁MORE ▁RE S T :2.5 #0.08 @rest
+▁NEED ▁A ▁RE S T :2.0 #0.1 @rest
