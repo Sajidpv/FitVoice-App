@@ -28,5 +28,3 @@ ios/Runner/GoogleService-Info.plist
 .idea/
 *.iml
 
-# Export copy of banners/ (every file is also in banners/)
-fitvoice-banners/
