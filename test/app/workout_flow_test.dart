@@ -977,6 +977,49 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('my plan and other workouts share one card on Today',
+      (tester) async {
+    await launch(tester);
+    unawaited(
+      getIt<ProfileService>().save(
+        const UserProfile(birthYear: 1990, heightCm: 170, weightKg: 70),
+      ),
+    );
+    await settle(tester);
+    await settle(tester);
+    const everyDay = {1, 2, 3, 4, 5, 6, 7};
+    Future<void> plan(List<WorkoutTime> times) async {
+      await tester.runAsync(
+        () => getIt<WorkoutPreferencesStore>()
+            .update((p) => p.copyWith(times: times)),
+      );
+      await settle(tester);
+    }
+
+    // Only the own plan: its card says when.
+    await plan(const [WorkoutTime(minute: 420, days: everyDay)]);
+    expect(find.text('My plan'), findsOneWidget);
+    expect(find.text('Today: Morning, 7:00 AM'), findsOneWidget);
+    expect(find.text('Today’s workouts'), findsNothing);
+    await shot(tester, '43_my_plan_today');
+
+    // With another one: a single list, the own plan in it once.
+    const core =
+        WorkoutTime(minute: 1080, days: everyDay, planId: 'plan-core-0001');
+    await plan(const [WorkoutTime(minute: 420, days: everyDay), core]);
+    expect(find.text('Today’s workouts'), findsOneWidget);
+    expect(find.text('My plan'), findsOneWidget);
+    expect(find.text('Core Builder'), findsOneWidget);
+    expect(find.text('See today’s workout'), findsNothing);
+    await shot(tester, '44_shared_today');
+
+    // No time for the own plan today: still there to open.
+    await plan(const [core]);
+    await tap(tester, find.text('My plan'));
+    expect(find.text('Start workout'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('the question at opening stays away once closed', (tester) async {
     await launch(tester);
     await tester.runAsync(

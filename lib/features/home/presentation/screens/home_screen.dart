@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../widgets/easier_days.dart';
-import '../widgets/today_times.dart';
+import '../widgets/today_workouts.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../core/services/clock_service.dart';
 import '../../../../core/settings/workout_preferences.dart';
@@ -17,10 +17,8 @@ import '../../../activity/domain/step_analysis.dart';
 import '../../../activity/presentation/today_panel.dart';
 import '../../../assistant/assistant_sheet.dart';
 import '../../../favourites/favourite_widgets.dart';
-import '../../../profile/domain/user_profile.dart';
 import '../../../profile/presentation/equipment_picker.dart';
 import '../../../profile/presentation/doctor_widgets.dart';
-import '../../../workout_plans/domain/repositories/plan_repository.dart';
 import '../../../profile/profile_service.dart';
 import '../../../quick_workout/quick_workout_service.dart';
 import '../../../settings/voice_setup_card.dart';
@@ -47,8 +45,7 @@ class HomeScreen extends StatelessWidget {
               const _ResumeCard(),
               const _VoiceSetup(),
               const EasierDays(),
-              const TodayTimes(),
-              const _MyPlanCard(),
+              const TodayWorkouts(),
               const FavouriteList(few: true),
               const TodayPanel(),
               Text('How long have you got?', style: text.displaySmall),
@@ -169,103 +166,6 @@ class _VoiceSetupState extends State<_VoiceSetup> {
           );
         },
       );
-}
-
-/// The plan made from the user's profile, or an invitation to make one.
-class _MyPlanCard extends StatefulWidget {
-  const _MyPlanCard();
-
-  @override
-  State<_MyPlanCard> createState() => _MyPlanCardState();
-}
-
-class _MyPlanCardState extends State<_MyPlanCard> {
-  final Stream<UserProfile?> _profile = getIt<ProfileService>().watch();
-  final Stream<bool> _hasPlan = getIt<PlanRepository>()
-      .watchPlanDetail(ProfileService.planId)
-      .map((plan) => plan != null);
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<UserProfile?>(
-      stream: _profile,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const SizedBox.shrink();
-        }
-        final p = snapshot.data;
-        if (p != null && p.askDoctorFirst) {
-          return Card(
-            margin: const EdgeInsets.only(bottom: 32),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: DoctorFirst(profile: p),
-            ),
-          );
-        }
-        if (p != null) {
-          return StreamBuilder<bool>(
-            stream: _hasPlan,
-            builder: (context, plan) => switch (plan.data) {
-              null => const SizedBox.shrink(),
-              final hasPlan => _card(context, p, hasPlan: hasPlan),
-            },
-          );
-        }
-        return _card(context, null, hasPlan: false);
-      },
-    );
-  }
-
-  Widget _card(BuildContext context, UserProfile? p, {required bool hasPlan}) {
-    final text = Theme.of(context).textTheme;
-    final ready = p != null && hasPlan;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 32),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              p == null
-                  ? 'Get a plan made for you'
-                  : ready
-                      ? 'My plan'
-                      : 'No plan fits yet',
-              style: text.headlineSmall,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              p == null
-                  ? 'From your age, height, weight, goal and health.'
-                  : ready
-                      ? '${p.minutes} minutes, ${p.daysPerWeek} days a week'
-                      : 'Too few exercises suit your answers and '
-                          'equipment. Adding equipment may help.',
-            ),
-            const SizedBox(height: 16),
-            if (ready)
-              FilledButton(
-                onPressed: () =>
-                    context.push('/plans/view?planId=${ProfileService.planId}'),
-                child: const Text('See today’s workout'),
-              ),
-            if (ready)
-              TextButton(
-                onPressed: () => context.push('/settings/profile'),
-                child: const Text('Change my profile'),
-              )
-            else
-              FilledButton(
-                onPressed: () => context.push('/settings/profile'),
-                child: Text(p == null ? 'Set it up' : 'Open my profile'),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _MinuteGrid extends StatefulWidget {
