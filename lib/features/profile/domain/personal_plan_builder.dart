@@ -132,14 +132,14 @@ abstract final class PersonalPlanBuilder {
 
     PlanCandidate? pick(MoveKind kind, Set<String> today, {bool strength = false}) {
       PlanCandidate? best;
-      var bestScore = -1 << 30;
+      var bestScore = 0;
       for (final c in usable) {
         if (c.traits.kind != kind || today.contains(c.id)) continue;
         final score = -10 * (used[c.id] ?? 0) +
             (against.contains(c.id) ? 4 : 0) +
             2 * c.traits.level +
             (strength && c.equipment != bodyweight ? 5 : 0);
-        if (score > bestScore) {
+        if (best == null || score > bestScore) {
           best = c;
           bestScore = score;
         }

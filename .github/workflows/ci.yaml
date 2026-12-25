@@ -26,6 +26,10 @@ jobs:
       - name: Test
         if: always()
         run: flutter test --exclude-tags golden 2>&1 | tee logs/5-test.txt
+      # Safari and iPhones run the JavaScript build, where numbers differ.
+      - name: Test in a browser
+        if: always()
+        run: flutter test --platform chrome test/features/profile/personal_plan_web_test.dart 2>&1 | tee logs/5b-test-web.txt
       - name: Build APK
         if: always()
         run: flutter build apk --debug 2>&1 | tee logs/6-apk.txt

@@ -251,6 +251,9 @@ out of `router.dart` and list what you stubbed.
 - Build with `python3 tool/build_web.py`, never plain `flutter build web`: it also compiles the voice worker,
   copies the database engine, versions file names and compresses. Upload all of `build/web`, `.htaccess` included,
   to the root of an https domain or subdomain.
+- Chrome runs the WebAssembly build; Safari, iPhones and Firefox run the JavaScript one, where bit shifts give
+  unsigned 32-bit results (`-1 << 30` is positive: it left iPhones without a plan). Check both. Pure logic can be
+  tested there with `flutter test --platform chrome <file>`, if the test does not use `dart:io`.
 - Every page has an address in `lib/router.dart`; a new one also goes in `web/.htaccess`
   (`test/web_routes_test.dart` checks). Unknown addresses are a real 404 from the server.
 - The HTML splash in `web/index.html` stays until the first page is drawn (`_keepSplashUntilReady`).

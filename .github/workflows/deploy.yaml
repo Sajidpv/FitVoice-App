@@ -61,6 +61,8 @@ jobs:
       - run: dart run build_runner build
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test --exclude-tags golden
+      # Safari and iPhones run the JavaScript build, where numbers differ.
+      - run: flutter test --platform chrome test/features/profile/personal_plan_web_test.dart
 
   android:
     name: Android to App Distribution
